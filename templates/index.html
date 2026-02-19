@@ -1,0 +1,395 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>GitBot – Endless File Collector</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, sans-serif;
+      background: #0d1117;
+      color: #c9d1d9;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+
+    header { margin-top: 48px; text-align: center; }
+    header h1 { font-size: 2rem; color: #58a6ff; letter-spacing: -0.5px; }
+    header p { margin-top: 6px; color: #8b949e; font-size: 0.92rem; }
+
+    /* ---- controls ---- */
+    .controls {
+      margin-top: 32px;
+      display: flex;
+      gap: 10px;
+      width: 100%;
+      max-width: 560px;
+      padding: 0 16px;
+    }
+    .controls input {
+      flex: 1;
+      padding: 12px 16px;
+      font-size: 1rem;
+      border: 1px solid #30363d;
+      border-radius: 8px;
+      background: #161b22;
+      color: #c9d1d9;
+      outline: none;
+      transition: border-color .2s;
+    }
+    .controls input::placeholder { color: #484f58; }
+    .controls input:focus { border-color: #58a6ff; }
+    .controls input:disabled { opacity: .45; }
+
+    .btn {
+      padding: 12px 26px;
+      font-size: 1rem;
+      font-weight: 600;
+      border: none;
+      border-radius: 8px;
+      cursor: pointer;
+      transition: background .2s;
+      white-space: nowrap;
+    }
+    .btn:disabled { opacity: .45; cursor: not-allowed; }
+.btn-go   { background: #238636; color: #fff; }
+.btn-go:hover:not(:disabled) { background: #2ea043; }
+.btn-stop { background: #da3633; color: #fff; }
+.btn-stop:hover:not(:disabled) { background: #e5534b; }
+.btn-seek { background: #1f6feb; color: #fff; }
+.btn-seek:hover:not(:disabled) { background: #388bfd; }
+.seek-row { margin-top: 10px; }
+
+    /* ---- stats bar ---- */
+    .stats {
+      margin-top: 20px;
+      width: 100%;
+      max-width: 700px;
+      padding: 0 16px;
+      display: flex;
+      gap: 12px;
+      flex-wrap: wrap;
+      justify-content: center;
+    }
+    .stat-card {
+      background: #161b22;
+      border: 1px solid #30363d;
+      border-radius: 10px;
+      padding: 10px 18px;
+      text-align: center;
+      min-width: 110px;
+    }
+    .stat-card .val { font-size: 1.35rem; font-weight: 700; color: #58a6ff; }
+    .stat-card .lbl { font-size: .75rem; color: #8b949e; margin-top: 2px; }
+
+    .stat-card.warn .val { color: #d29922; }
+    .stat-card.good .val { color: #3fb950; }
+
+    /* ---- live indicator ---- */
+    .live-dot {
+      display: inline-block;
+      width: 8px; height: 8px;
+      border-radius: 50%;
+      background: #3fb950;
+      margin-right: 6px;
+      animation: pulse 1.2s infinite;
+    }
+    @keyframes pulse { 0%,100%{ opacity:1 } 50%{ opacity:.3 } }
+    .live-dot.off { background: #484f58; animation: none; }
+
+    /* ---- status line ---- */
+    .status {
+      margin-top: 16px;
+      font-size: .88rem;
+      color: #8b949e;
+      text-align: center;
+      padding: 0 16px;
+      min-height: 22px;
+    }
+    .status.error { color: #f85149; }
+
+    /* ---- file log ---- */
+    .log-wrap {
+      margin-top: 18px;
+      width: 100%;
+      max-width: 740px;
+      padding: 0 16px 60px;
+    }
+    .log {
+      background: #161b22;
+      border: 1px solid #30363d;
+      border-radius: 10px;
+      max-height: 480px;
+      overflow-y: auto;
+      scrollbar-width: thin;
+      scrollbar-color: #30363d #161b22;
+    }
+    .log:empty { display: none; }
+
+    .log-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 8px 14px;
+      border-bottom: 1px solid #21262d;
+      gap: 10px;
+      font-size: .85rem;
+    }
+    .log-row:last-child { border-bottom: none; }
+    .log-row .left { min-width: 0; }
+    .log-row .name { font-weight: 600; color: #c9d1d9; word-break: break-all; }
+    .log-row .repo { color: #8b949e; font-size: .78rem; }
+    .log-row .meta { color: #8b949e; font-size: .75rem; flex-shrink: 0; text-align: right; }
+
+    .badge {
+      display: inline-block;
+      font-size: .7rem;
+      padding: 2px 8px;
+      border-radius: 12px;
+      font-weight: 600;
+    }
+    .badge.ok      { background: #238636; color: #fff; }
+    .badge.error   { background: #da3633; color: #fff; }
+    .badge.skipped { background: #484f58; color: #c9d1d9; }
+  </style>
+</head>
+<body>
+
+<header>
+  <h1>GitBot</h1>
+  <p>Endless file collection from GitHub &mdash; rate-limit safe</p>
+</header>
+
+<div class="controls">
+  <input id="filename" type="text" placeholder='e.g. apple.jpg, code.cpp, main.py' autofocus>
+  <button id="goBtn" class="btn btn-go" onclick="startCollecting()">Collect</button>
+  <button id="stopBtn" class="btn btn-stop" onclick="stopCollecting()" style="display:none">Stop</button>
+</div>
+<div class="controls seek-row">
+  <input id="seekQuery" type="text" placeholder='e.g. API_KEY, password, secret' class="seek-input">
+  <button id="seekBtn" class="btn btn-seek" onclick="doSeek()">Seek</button>
+</div>
+
+<div class="stats" id="stats" style="display:none">
+  <div class="stat-card good"><div class="val" id="s-downloaded">0</div><div class="lbl"><span class="live-dot" id="liveDot"></span>Downloaded</div></div>
+  <div class="stat-card"><div class="val" id="s-seen">0</div><div class="lbl">Unique seen</div></div>
+  <div class="stat-card"><div class="val" id="s-skipped">0</div><div class="lbl">Duplicates</div></div>
+  <div class="stat-card"><div class="val" id="s-errors">0</div><div class="lbl">Errors</div></div>
+  <div class="stat-card" id="rateCard"><div class="val" id="s-rate">-</div><div class="lbl">API quota</div></div>
+  <div class="stat-card"><div class="val" id="s-cycle">0</div><div class="lbl">Cycle</div></div>
+</div>
+
+<div id="status" class="status"></div>
+
+<div class="log-wrap">
+  <div class="log" id="log"></div>
+</div>
+
+<script>
+  const filenameEl = document.getElementById('filename');
+  const goBtn      = document.getElementById('goBtn');
+  const stopBtn    = document.getElementById('stopBtn');
+  const statsEl    = document.getElementById('stats');
+  const statusEl   = document.getElementById('status');
+  const logEl      = document.getElementById('log');
+  const liveDot    = document.getElementById('liveDot');
+
+  let evtSource = null;
+  let totalSkipped = 0;
+  let totalErrors  = 0;
+
+  const seekQueryEl = document.getElementById('seekQuery');
+  const seekBtn     = document.getElementById('seekBtn');
+
+  filenameEl.addEventListener('keydown', e => { if (e.key === 'Enter' && !goBtn.style.display?.includes('none')) startCollecting(); });
+  seekQueryEl.addEventListener('keydown', e => { if (e.key === 'Enter') doSeek(); });
+
+  async function doSeek() {
+    const query = seekQueryEl.value.trim();
+    if (!query) { flash('Enter a search string for Seek.', true); return; }
+    seekBtn.disabled = true;
+    flash('Searching GitHub code for “‘ + esc(query) +’”…');
+    try {
+      const res = await fetch('/seek', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ query }),
+      });
+      const data = await res.json();
+      if (!res.ok) { flash(data.error || 'Seek failed', true); return; }
+      flash('Written <b>' + data.written + '</b> lines to <code>seek.txt</code>');
+    } catch (err) {
+      flash('Error: ' + err.message, true);
+    } finally {
+      seekBtn.disabled = false;
+    }
+  }
+
+  async function startCollecting() {
+    const filename = filenameEl.value.trim();
+    if (!filename) { flash('Enter a filename first.', true); return; }
+
+    goBtn.style.display = 'none';
+    stopBtn.style.display = '';
+    filenameEl.disabled = true;
+    statsEl.style.display = '';
+    logEl.innerHTML = '';
+    totalSkipped = 0;
+    totalErrors = 0;
+    resetStats();
+    flash('Starting…');
+
+    let res;
+    try {
+      res = await fetch('/start', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ filename }),
+      });
+    } catch (err) {
+      flash('Network error: ' + err.message, true);
+      revert();
+      return;
+    }
+
+    const body = await res.json();
+    if (!res.ok) { flash(body.error || 'Server error', true); revert(); return; }
+
+    connectSSE(body.job_id);
+  }
+
+  function connectSSE(jobId) {
+    if (evtSource) evtSource.close();
+    evtSource = new EventSource('/stream/' + jobId);
+
+    evtSource.onmessage = (e) => {
+      let d;
+      try { d = JSON.parse(e.data); } catch { return; }
+
+      switch (d.type) {
+        case 'started':
+          flash('Collecting <b>' + esc(d.filename) + '</b> → ' + esc(d.save_dir));
+          break;
+
+        case 'search':
+        case 'events':
+          if (d.rate) updateRate(d.rate);
+          break;
+
+        case 'search_error':
+        case 'events_error':
+          flash('API error (HTTP ' + (d.status || '') + ') — backing off…', true);
+          break;
+
+        case 'file':
+          if (d.total_downloaded != null) document.getElementById('s-downloaded').textContent = d.total_downloaded;
+          if (d.total_seen != null)       document.getElementById('s-seen').textContent = d.total_seen;
+          if (d.status === 'ok') {
+            addLog(d);
+          } else if (d.status === 'error') {
+            totalErrors++;
+            document.getElementById('s-errors').textContent = totalErrors;
+          } else {
+            totalSkipped++;
+            document.getElementById('s-skipped').textContent = totalSkipped;
+          }
+          break;
+
+        case 'cycle_start':
+          document.getElementById('s-cycle').textContent = d.cycle;
+          if (d.rate) updateRate(d.rate);
+          flash('Cycle ' + d.cycle + ' — fetching recent push events…');
+          break;
+
+        case 'cycle_done':
+          document.getElementById('s-skipped').textContent = d.skipped;
+          flash('Cycle ' + d.cycle + ' done — ' + d.downloaded + ' total, cooling down 25 s…');
+          break;
+
+        case 'heartbeat':
+          break;
+
+        case 'error':
+          flash('Error: ' + esc(d.message), true);
+          break;
+
+        case 'stopped':
+        case 'done':
+          flash('Stopped — ' + d.total_downloaded + ' files collected.');
+          liveDot.classList.add('off');
+          evtSource.close();
+          evtSource = null;
+          revert();
+          break;
+      }
+    };
+
+    evtSource.onerror = () => {
+      flash('Stream disconnected.', true);
+      liveDot.classList.add('off');
+      revert();
+    };
+  }
+
+  async function stopCollecting() {
+    stopBtn.disabled = true;
+    flash('Stopping…');
+    try { await fetch('/stop', { method: 'POST' }); } catch {}
+  }
+
+  function revert() {
+    goBtn.style.display = '';
+    stopBtn.style.display = 'none';
+    stopBtn.disabled = false;
+    filenameEl.disabled = false;
+  }
+
+  function resetStats() {
+    ['s-downloaded','s-seen','s-skipped','s-errors','s-cycle'].forEach(id => document.getElementById(id).textContent = '0');
+    document.getElementById('s-rate').textContent = '-';
+    liveDot.classList.remove('off');
+  }
+
+  function updateRate(r) {
+    if (!r) return;
+    const remaining = r.core_remaining != null ? r.core_remaining : r.search_remaining;
+    const el = document.getElementById('s-rate');
+    el.textContent = (remaining != null ? remaining + ' left' : '-');
+    const card = document.getElementById('rateCard');
+    card.classList.remove('warn', 'good');
+    card.classList.add(remaining != null && remaining <= 100 ? 'warn' : 'good');
+  }
+
+  function addLog(d) {
+    const row = document.createElement('div');
+    row.className = 'log-row';
+    const sizeKB = d.size ? (d.size / 1024).toFixed(1) + ' KB' : '';
+    row.innerHTML = `
+      <div class="left">
+        <div class="name">${esc(d.saved_as || d.file)}</div>
+        <div class="repo">${esc(d.repo)}</div>
+      </div>
+      <div class="meta">${sizeKB}<br><span class="badge ok">ok</span></div>`;
+    logEl.prepend(row);
+
+    while (logEl.children.length > 500) logEl.removeChild(logEl.lastChild);
+  }
+
+  function flash(msg, isErr) {
+    statusEl.innerHTML = msg;
+    statusEl.className = 'status' + (isErr ? ' error' : '');
+  }
+
+  function esc(s) {
+    if (!s) return '';
+    const d = document.createElement('div');
+    d.textContent = s;
+    return d.innerHTML;
+  }
+</script>
+</body>
+</html>
